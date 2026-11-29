@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>1024 怪 · 网络同步流程与卡点</title>
+<style>
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:18px}
+body{margin:0;background:#f5f6f2;color:#162d31;font:16px/1.65 "Inter","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif}
+:root{--ink:#162d31;--muted:#526769;--edge:#d2dcda;--navy:#112c32;--blue:#94c6ff;--lime:#cef394;--orange:#ffba86;--mono:"IBM Plex Mono",Consolas,monospace}
+button,input{font:inherit}button,a,input{touch-action:manipulation}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #017691;outline-offset:3px}
+a{color:#145f65;text-underline-offset:3px}h1,h2,h3,p{margin:0}button{color:inherit}h1,h2,h3{line-height:1.3}
+.wrap{max-width:1352px;margin:auto;padding:0 clamp(16px,4vw,62px)}header{border-bottom:1px solid var(--edge);background:#fafbf8}
+.top{display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:60px}.brand{display:flex;align-items:center;gap:11px;font-weight:700;letter-spacing:-.02em}
+.mark{display:grid;grid-template-columns:7px 7px;gap:3px;transform:rotate(-9deg)}.mark i{width:7px;height:7px;background:#238578;border-radius:2px}.mark i:nth-child(2){background:#a4c653}.top nav{display:flex;gap:22px;font-size:13px}.top a{text-decoration:none;color:var(--muted)}.top a:hover{text-decoration:underline}
+.hero{padding:clamp(26px,4vw,50px) 0 24px}.kicker{font:600 12px/1.5 var(--mono);letter-spacing:.09em;color:#3e6a68}.hero h1{font-size:clamp(27px,3.5vw,48px);letter-spacing:-.055em;margin:8px 0 10px}.hero p{color:var(--muted);max-width:83ch}
+.sect{margin:0 0 40px}.sect-title{display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}h2{font-size:clamp(21px,2vw,28px);letter-spacing:-.045em}.sect-title p,.caption{color:var(--muted);font-size:13px}
+.routes,.cases,.choices,.pager{display:flex;gap:6px;flex-wrap:wrap}.switch{border:1px solid var(--edge);background:#fff;border-radius:7px;padding:7px 13px;font-size:14px;min-height:39px;font-weight:600}.switch[aria-pressed=true]{background:#204d50;color:#fff;border-color:#204d50}.switch:hover:not([aria-pressed=true]){background:#eaf0ec}
+.workbench{display:grid;grid-template-columns:minmax(0,1.93fr) minmax(274px,1fr);border:1px solid #becbc7;border-radius:15px;overflow:hidden;background:#fff}
+.board{background-color:var(--navy);background-image:radial-gradient(#29464c .85px,transparent .9px);background-size:15px 15px;color:#f2f7f6;padding:clamp(18px,2vw,29px);display:flex;flex-direction:column;justify-content:center}
+.lane-label{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px;color:#bfd5d6;font-weight:600}.lane-label:before{content:"";width:10px;height:10px;border:2px solid var(--blue);border-radius:2px}.lane-label.recv:before{border-color:var(--lime)}
+.nodes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:21px}.node{position:relative;border:1px solid #527077;border-radius:7px;background:#193941;color:#f5faf9;text-align:left;padding:10px 11px;min-height:92px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.node:hover{background:#22464b}.node[aria-pressed=true]{background:#294c52;outline:2px solid var(--lime);outline-offset:1px}.node:focus-visible,.bridge:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.node .n{color:var(--blue);font:600 12px var(--mono)}.nodes.receive .n{color:var(--lime)}.node strong{font-size:16px;line-height:1.4}.node small{font-size:12px;color:#c3d3d3}.node.hot .n:after{content:" · 卡点";color:var(--orange);font:600 11px "Microsoft YaHei",sans-serif}
+.nodes.send .node:not(:last-child):after,.nodes.receive .node:not(:last-child):after{position:absolute;content:"→";right:-19px;top:calc(50% - 13px);color:#a2bdbe}
+.nodes.receive{direction:rtl}.nodes.receive .node{direction:ltr}.nodes.receive .node:not(:last-child):after{content:"←";right:auto;left:-19px}
+.middle{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:21px;align-items:center;min-height:90px}.between-notes{grid-column:span 2;display:grid;gap:6px;padding:10px 0}.feedback{padding-right:5px;color:#b6cdce;font-size:12px;line-height:1.55}.feedback b{display:block;color:#d3e4e0;font-size:12px}
+.bridge-wrap{display:grid;justify-items:center;position:relative}.bridge-wrap:before,.bridge-wrap:after{content:"↓";line-height:1.15;color:#a2bdbe}.bridge{border:1px dashed #8da8a9;background:#112f36;border-radius:6px;padding:4px 7px;color:#ebf5f2;font:600 12px/1.5 var(--mono)}.bridge[aria-pressed=true]{outline:2px solid var(--lime);outline-offset:1px}
+.between-notes .lane-label{margin:0;font-size:12px}.sample-box{margin-top:15px;padding-top:10px;border-top:1px dashed #49656a}.sample-title{font-size:12px;color:#cbdbd9;margin-bottom:5px}.sample-cells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.sample-cell{color:#bfcecf;font-size:12px}.sample-cell strong{display:block;color:#eef5e7;font:600 16px/1.45 var(--mono),"Microsoft YaHei",sans-serif}.sample-line{position:relative;height:5px;background:#37565b;margin-top:4px;border-radius:4px}.sample-line i{position:absolute;width:7px;height:7px;top:-1px;border-radius:50%;background:var(--lime);transform:translateX(-50%);transition:left .2s ease}
+.inspector{padding:clamp(19px,2.3vw,32px);display:flex;flex-direction:column;min-width:0;gap:11px}.step-tag{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px}.step-tag span:first-child{font:600 12px var(--mono);letter-spacing:.04em;color:#34726b}.inspector h3{font-size:clamp(20px,1.65vw,25px)}.inspector p{font-size:14px}.reading{background:#edf3ef;border-left:3px solid #77a895;padding:8px 11px}.reading b{font:650 19px/1.45 var(--mono);color:#204e49}.reading small{display:block;color:#4c6260;font-size:12px}.note{color:#68432d}.pager{margin-top:auto;padding-top:5px}.pager button,.frameBtn{border:1px solid var(--edge);background:white;border-radius:6px;font-size:13px;padding:5px 12px;min-height:34px}.pager button:disabled,.frameBtn:disabled{opacity:.42;cursor:default}.figure-foot{color:var(--muted);font-size:12px;margin-top:8px}
+.replay{background:white;border:1px solid var(--edge);border-radius:12px;padding:clamp(16px,2.3vw,28px)}.replay-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start;gap:clamp(18px,3vw,48px)}.replay h3{font-size:20px;margin:5px 0 9px}.replay p{font-size:14px}.lab-tag{font-size:12px;color:#41716a;font-weight:700}
+.display{background:#f1f5f1;border:1px solid #dce5df;border-radius:8px;padding:14px 16px}.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:9px 0}.choices .switch{padding:4px 11px;min-height:34px}.clockrow{display:flex;align-items:center;gap:10px;margin:9px 0;font-size:13px}.clockrow>span{width:65px;flex:none}.pulses{display:flex;gap:4px;align-items:center}.pulse{background:#80a9a4;color:#123d3c;border-radius:4px;padding:3px 9px;font:600 13px var(--mono)}.pulse.room{background:#cde5ad}.result{font:650 22px var(--mono);color:#20544e}.minor{color:var(--muted);font-size:12px!important}.explain{margin-top:9px!important}
+.trace{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;align-items:end;height:72px;border-bottom:1px solid #92aba0;margin:6px 0}.trace i{background:#649189;height:6%;border-radius:2px 2px 0 0}.trace i.full{height:90%}.trace i[data-active=true]{background:#a24d22;outline:1px solid #a24d22}.range{display:flex;align-items:center;gap:10px}.range input{accent-color:#24665d;flex:1;min-width:65px}.range output{font:600 12px var(--mono);min-width:42px}.duration{height:17px;background:#e0e6df;border-radius:3px;overflow:hidden;margin:8px 0}.duration i{display:block;height:100%;min-width:2px;background:#618e85}.duration.limit i{background:#b16b45}.scale{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted)}
+details{background:white;border:1px solid var(--edge);border-radius:8px;margin:8px 0}summary{cursor:pointer;padding:12px 15px;font-weight:650;font-size:15px}details[open] summary{border-bottom:1px solid #e2e8e3}.body{padding:14px 16px;font-size:14px}.body p+p,.body ul{margin-top:7px}.body ul{padding-left:19px;margin-bottom:0}.body table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.body th,.body td{text-align:left;padding:7px 6px;border-bottom:1px solid #e2e8e3}.body td:not(:first-child){font-family:var(--mono)}footer{padding:0 0 30px;color:var(--muted);font-size:12px}.back{display:none}.tip{font-size:13px;color:var(--muted)}[hidden]{display:none!important}
+@media(max-width:960px){.workbench{grid-template-columns:minmax(0,1.7fr) minmax(245px,1fr)}.node{padding:8px}.node strong{font-size:14px}.nodes{gap:16px}.nodes.send .node:not(:last-child):after{right:-15px}.nodes.receive .node:not(:last-child):after{left:-15px}.top nav{gap:12px}}
+@media(max-width:760px){.workbench,.replay-grid{grid-template-columns:1fr}.inspector{gap:8px}.top nav a:first-child{display:none}.hero{padding-top:24px}.sect-title{align-items:start}.back{display:inline}.node strong{font-size:15px}.board{padding:18px}.pager{align-items:center}.pager .back{margin-left:auto;font-size:13px}.top{min-height:52px}.top nav{font-size:12px}}
+@media(max-width:470px){.top nav a:nth-child(2){display:none}.nodes{gap:14px}.node{min-height:85px;padding:6px}.node strong{font-size:13px}.node small{font-size:11px}.node.hot .n:after{font-size:10px}.board{padding:14px 10px}.feedback{font-size:11px}.middle{gap:5px;min-height:105px}.routes,.cases{gap:4px}.switch{font-size:13px;padding:6px 9px}.inspector{padding:15px}.display{padding:12px}.body{padding:10px}.pulse{padding:3px 6px}.wrap{padding:0 12px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.audit{background:#fff;border:1px solid var(--edge);border-radius:12px;margin:16px 0 12px;padding:clamp(16px,2.3vw,28px)}
+.audit-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}.audit-head h3{font-size:clamp(19px,2vw,24px);margin-top:3px}.audit-head label{display:grid;gap:3px;color:var(--muted);font-size:12px}.audit-head select{max-width:100%;font:inherit;font-size:14px;color:var(--ink);background:white;border:1px solid #a9bcb6;border-radius:6px;padding:6px 8px;min-height:40px}.audit-head select:focus-visible{outline:3px solid #017691;outline-offset:3px}
+.audit-now{margin:12px 0 17px;padding:8px 12px;border-left:3px solid #558a81;background:#f2f6f2;font-size:14px}.audit-now strong{margin-right:.6em}
+.audit-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,2.3vw,32px)}.audit-grid h4{font-size:15px;margin:0 0 5px}.audit-grid p{font-size:14px;line-height:1.75}.audit-links{margin-top:15px;padding-top:10px;border-top:1px solid var(--edge);color:var(--muted);font-size:12px;display:flex;gap:4px 14px;flex-wrap:wrap}.audit-link{font-size:13px;align-self:flex-start}.guide li+li{margin-top:7px}
+@media(max-width:760px){.audit-grid{grid-template-columns:1fr;gap:13px}.audit-head select{min-height:44px}.audit{margin-top:12px}.audit-head label{max-width:100%}}
+.registry{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2vw,28px);margin-top:18px}.registry h3{font-size:16px}.registry ol{padding-left:1.5em;margin:8px 0}.registry li{padding-left:2px}.registry li a{font-weight:650}.registry li p{margin:2px 0 10px}.verdict{font-size:14px;margin:14px 0 0;padding:9px 0 0;border-top:1px solid var(--edge)}.verdict strong{color:#20554e;margin-right:.75em}
+@media(max-width:800px){.registry{grid-template-columns:1fr;gap:10px}}
+</style>
+</head>
+<body>
+<header><div class="wrap top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Horde Survivors 3D</div><nav aria-label="页内导航"><a href="#flow">同步流程</a><a href="#lab">卡顿回放</a><a href="#evidence">数据与来源</a></nav></div></header>
+<main class="wrap">
+<div class="hero"><div class="kicker">1024 怪压力场景 / 双人 C 档</div><h1>一只怪物的位置，怎样传到对端？</h1><p>房主和客机各负责 512 只怪。负责一只怪的一方拥有它的“写权”：它计算怪物的新位置，另一方收到状态后，把怪物画在屏幕上。</p></div>
+<section class="sect" id="flow" aria-labelledby="flow-title">
+<div class="sect-title"><h2 id="flow-title">跟一次更新走完全程</h2><div class="routes" id="routes" role="group" aria-label="选择网络路径"></div></div>
+<div class="workbench">
+ <div class="board" id="board" aria-label="点击流程节点查看说明">
+  <div class="lane-label" id="sender"></div><div class="nodes send" id="sending"></div>
+  <div class="middle"><div class="between-notes"><div class="feedback"><b id="return-title"></b><span id="return-text"></span></div><div class="lane-label recv" id="receiver"></div></div><div class="bridge-wrap" id="wire"></div></div>
+  <div class="nodes receive" id="receiving"></div>
+  <div class="sample-box"><div class="sample-title" id="sample-title"></div><div class="sample-cells" id="sample-cells"></div></div>
+ </div>
+ <aside class="inspector" id="inspector" aria-label="当前节点说明">
+ <div class="step-tag"><span id="step-id"></span><span id="step-place"></span></div><h3 id="step-title"></h3>
+ <p id="step-action"></p><div class="reading"><b id="step-metric"></b><small id="step-unit"></small></div>
+ <p class="note" id="step-why"></p><a class="audit-link" href="#step-analysis">查看这一步的重复工作与线程边界 ↓</a>
+ <div class="pager"><button type="button" id="prev">← 上一步</button><button type="button" id="next">下一步 →</button><a class="back" href="#flow">返回流程图</a></div>
+ </aside>
+</div><p class="figure-foot">沿箭头读。点任意节点，下方会切换到这一步的调度分析。橙色标出卡点。节点中的本地执行耗时为整端每显示帧的墙钟统计，箭头表示因果顺序。跨端等待使用单独的指标。</p>
+<details id="review-register"><summary>查看 21 项审核结论</summary><div class="body guide"><p>三条路径分别核对了归档源码、探针和实验记录。点步骤名称可跳到相应节点。并行改造的净收益仍需在同负载下实测。</p><div class="registry" id="review-list"></div></div></details>
+<article class="audit" id="step-analysis" aria-labelledby="audit-title">
+ <div class="audit-head"><div><div class="lab-tag" id="audit-path"></div><h3 id="audit-title"></h3></div><label>直接查看任一步<select id="audit-picker" aria-label="选择详细分析的路径与步骤"></select></label></div>
+ <p class="audit-now"><strong>当前执行位置</strong><span id="audit-now"></span></p>
+ <div class="audit-grid"><div><h4>哪些工作可能重复？</h4><p id="audit-waste"></p></div><div><h4>能延后或交给工作线程吗？</h4><p id="audit-move"></p></div><div><h4>提交时要守住什么？</h4><p id="audit-order"></p></div></div>
+ <p class="verdict"><strong>逐项复核</strong><span id="audit-verdict"></span></p>
+ <div class="audit-links" id="audit-links" aria-label="该步骤的实现位置"></div>
+</article>
+<details><summary>两端共用的房间推进与挂载检查</summary><div class="body guide">
+<p>每个显示帧，Godot 的房间处理节点调用 <code>advance()</code>。Core 在调用线程轮询连接、处理收到的消息、推进发送。返回 Godot 后，房间还要派发生命周期回调、核对场景实例。这些工作由同一次房间推进触发。主测平均为房主 3.367 ms、客机 2.072 ms，已经包含 Core 和 TCP。</p>
+<p><strong>稳定帧仍然检查 1,028 个实例。</strong>已有有序列表快速路径，列表完全一致时仍逐项验证实例绑定。这一整段挂载与生命周期处理平均 0.930 / 0.908 ms，其中包含必须执行的事件处理。单独生成 ID 列表仅 0.038 / 0.027 ms。可以在创建、销毁、退出树、写权或可见范围改变时记录待处理 ID，稳定帧仅处理变更和到期的挂载请求。登记同树换绑、复制根更换、排队删除、失败挂载和待确认超时；单靠退出树信号会漏掉变化。首次进房、恢复、迁移时全量核对，并保留低频兜底对账。</p>
+<p><strong>派发和挂载保留在主线程。</strong>回调可能解绑对象或换房，因此每次回调后仍要核验房间是否有效。若将整个 Core 移到专用线程，需要让它独占房间、连接、版本及回执状态，Godot 两侧通过有限容量的命令队列和结果队列交换纯数据。现有接口同步返回角色、状态及 RPC 结果，迁移会改变可观察时序。应先测清扣除扫描后的主线程成本，以及一次跨线程交接对状态年龄的影响。</p>
+<p><a href="../../../netcode/out/tmp/horde-queue-build/source/engineplatform/godot/native_session.cpp">房间入口与事件派发 · native_session.cpp</a> · <a href="../../../netcode/out/tmp/horde-queue-build/source/engineplatform/godot/native_spawn.cpp">挂载核对 · native_spawn.cpp</a></p></div></details>
+<details><summary>怎样让调度在卡顿后恢复，并验证多线程是否值得？</summary><div class="body guide">
+<ol><li><strong>在读取和编码之前决定做多少。</strong>一次网络服务机会开始时，依据近期帧时、已花的采集时间、两级待发字节和最老队龄，决定是否再取一小批。采用单调墙钟计预算，本轮额度有上限，停顿期间不攒额度。普通运动额度可以是零，收包和控制消息仍要推进。分别保留可靠业务、写权回执和基线的服务机会。持续过载时报告对象状态年龄，优先照顾交互中的对象，并随等待时间提高其余对象的优先级。</li>
+<li><strong>每只怪只登记一份待采位置。</strong>键包含房间轮次、对象及写权代次。游戏可继续走物理步，普通运动只更新最新值或标记，服务时读取最新状态。覆盖值时保留首次待服务的时间，只在成功服务后更新上次服务时间，否则一直运动的怪会一直排在末尾。主线程停 300 ms 后按当前余量继续。持续零余量时无法保证更新时限，需记录超龄对象数并降低负载。写权更替时废弃旧代次的运动，重建新基线。命中、死亡、拾取、升级和权限变更各自保留顺序、重试与确认。</li>
+<li><strong>后台也必须能拒收新任务。</strong>仅发不可变的数值或字节。限制同时处理的批次和字节；工作线程忙时，尚未提交的普通运动可被新值覆盖。结果带房间、代次、版本或批号，回到所属线程校验后发布。需要同一物理步生效的游戏计算必须赶在消费前合并。等待合并的时间也算入该步成本。</li>
+<li><strong>用同一组 1,024 怪对照。</strong>依次测原版、仅去重/按需调度、再加工作线程。保持同样的可见怪数量和输入。记录帧时 P95、读取字段数、无变化唤醒数、复制字节、任务排队/计算/主线程等待、过期结果数、最老待发时长；给同一对象版本串起采样、入队、接收和首次显示时间戳，跨进程时对齐时钟。计数随值覆盖和降载跳过的机会，检查普通怪的最长等待和连续超龄。另测 300 ms 停顿恢复、8 KiB/s 受限上行、写权交接、断线与重新进入可见范围。以画面状态年龄、结算时延和双方账本一起判断结果。</li></ol>
+<p>同一组默认/60 ms 采集对照中，房主每物理步读取字段均值从 6,669 降到约 1,853，但画面更新间隔 P95 从 67.095 升到 94.938 ms。数字取各轮指标的非加权均值，两种配置的可见怪数不同。该实验测的是固定间隔；按余量调度和工作线程的效果仍待同负载实测。<a href="../../out/tmp/horde-sample-interval-er_5_gxj/comparison.json">逐轮对照</a></p><p>主测记录的是现行实现。Godot 对活动场景树的访问有线程限制，在本例中，节点 getter、setter、信号和账本回调留在拥有场景的主线程。延到下一帧仍会消耗主线程时间。<a href="https://docs.godotengine.org/en/4.6/tutorials/performance/thread_safe_apis.html">Godot 4.6 线程安全 API 说明</a></p></div></details>
+<details><summary>先分清三个时钟：算位置、发状态、画画面</summary><div class="body"><p><strong>物理步</strong>驱动游戏逻辑，目标为 60 Hz，约 16.7 ms 一步。默认配置下，稳定、已可写的普通怪每个物理回调进入一次采集。</p><p><strong>显示帧</strong>决定玩家何时看到下一幅画面。Godot 也在这个节奏里推进房间、轮询接收。主测房主一帧平均 35.9 ms，所以两次显示之间常有两个物理步。</p><p><strong>网络 tick</strong>是 Core 判断能否开始新一轮常规状态发送的时钟，这个场景的名义周期为 30 ms。前后两次房间推进若仍在同一 tick，不会重复做这一轮常规发送；一帧跨过数个 tick 时，Core 按最新 tick 推进一次。每只怪还要等自己的版本入选、到达并显示。</p></div></details>
+</section>
+<section class="sect" id="lab" aria-labelledby="lab-title"><div class="sect-title"><h2 id="lab-title">卡顿发生时，看见什么？</h2></div>
+<div class="cases" id="cases" role="group" aria-label="选择卡顿场景" style="margin-bottom:10px"></div>
+<div class="replay" id="replay"></div></section>
+<section class="sect" id="evidence" aria-labelledby="evidence-title"><div class="sect-title"><h2 id="evidence-title">读懂耗时和等待</h2></div>
+<details open><summary>为什么客机处理快照不到 1 ms，画面更新间隔 P95 却超过 100 ms？</summary><div class="body"><p>客机每显示帧平均花 0.101 ms 解码、0.374 ms 将快照应用到 Core。本次主测里，对通过可见性和批次筛选且 ID 为 8 的倍数的代理，按每只怪相邻两次新采样步的画面观测间隔汇总，P95 为 <strong>106.169 ms</strong>；抽样时远端代理的状态年龄 P95 为 <strong>150 ms</strong>。后一个指标覆盖被抽样的远端代理，包含屏幕外对象。</p><p>例如房主还没轮到这只怪、数据仍在队列里、客机还没推进房间或执行物理回写，都会产生等待。现有日志没有同一对象同一版本的全程时间戳，无法将 106 ms 精确分摊。游戏插值最长 100 ms，旧目标走完后可能等下一份位置。P95 表示约 95% 的样本在这个数值以内。状态年龄按 max(0, 本地游戏 step − 远端 source_step) × 1000 / 60 估算，画面间隔使用本地单调墙钟。两者都不能当作单包网络延迟。</p></div></details>
+<details><summary>主测耗时表：房主与客机</summary><div class="body"><p>每格为平均 / P95，单位 ms/显示帧。阶段用单调墙钟计时，可能含操作系统调度等待。SDK 合计由“逐对象复制”和“房间推进”逐帧相加后统计。其余带缩进的行已包含在父项内。</p><table><thead><tr><th scope="col">阶段</th><th scope="col">房主</th><th scope="col">客机</th></tr></thead><tbody id="costs"></tbody></table><p>每显示帧还会核对 1,028 个存量对象的挂载，平均 0.930 / 0.908 ms，计入房间推进。游戏侧另有客机写权申请扫描，平均 1.051 ms，计入游戏物理回调。</p></div></details>
+<details><summary>这几组数字从哪里来？</summary><div class="body"><ul>
+<li><a href="1024怪压力场景卡顿交接.md">主测交接与完整分项</a>：同机双窗口、1024 怪、60 Hz 物理、回环额外 RTT 为 0 ms，预热 8 秒、采样约 12 秒，房主 334 个帧区间、客机 374 个。</li>
+<li><a href="../../out/tmp/horde-current-stage-profile/checkout/out/horde-survivors-3d/timing-dual-window/detailed-timings.json">主测逐帧统计</a> · <a href="../../out/tmp/horde-current-stage-profile/checkout/out/horde-survivors-3d/timing-dual-window/summary.json">两端状态年龄与更新间隔</a></li>
+<li><a href="../../out/tmp/horde-sample-interval-er_5_gxj/comparison.json">默认与 60 ms 采集对照</a> · <a href="../../out/tmp/horde-schedule-audit-a9te69q1/report.json">分批设置间隔实验</a> · <a href="../../out/tmp/horde-schedule-audit-a9te69q1/out/horde-survivors-3d/phase/capacity-C-1024-split-0ms-r1/host.csv">回放的房主原始帧</a></li>
+<li><a href="验收/T3.md">受限上行拾取测试</a>：该用例额外加入 40 ms RTT，并关闭自动攻击。页面中的 300 ms 停顿单列为机制示意。</li></ul>
+<p class="minor">图和数据已内嵌，可离线交互。原始记录链接按本工作区的目录结构定位。</p></div></details>
+</section></main>
+<footer class="wrap">Horde Survivors 3D · Godot 4.6.1 · 2026-11-29</footer>
+<noscript>请启用 JavaScript 以切换同步路径和回放。下方数据说明和原始记录仍可展开。</noscript>
+<script>
+(() => {
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const stage = (name, cue, where, title, action, metric, unit, why, hot=false) =>
+    ({name, cue, where, title, action, metric, unit, why, hot});
+  const hostAI = stage('算出位置','游戏物理步','房主 · 游戏','房主先让怪物走一步','房主运行自己持权的普通怪 AI，把最新的位置、朝向和采样步写进游戏对象。此时远端还看不到这次移动。','60 Hz','游戏物理的目标频率，约 16.7 ms 一步。','显示帧变长时，同一帧可能连续跑多个物理步。');
+  const guestAI = stage('算出位置','游戏物理步','客机 · 游戏','这次由客机计算移动','C 档中客机也拥有 512 只怪的写权。对这只怪，客机先算移动，房主稍后才收到它的状态。','512 只','本轮客机持权的怪物数。','“谁负责计算”决定状态走上行还是下行。');
+  function collect(host) {
+    return stage('读取同步字段','持权端采集',host?'房主 · SDK':'客机 · SDK','SDK 再读一次游戏对象','普通怪配置了 13 个复制字段。默认每个物理步，SDK 从本端持权对象读取字段，校验、转换后进入 Core 的同步入口。稳定写者把字段与上一份样本比较，变化时才更新权威状态或产生新写权样本。',
+      host?'4.162 ms':'3.847 ms','本端所有持权对象采集与提交的平均耗时 / 显示帧。',
+      '两物理步的一帧通常会读约 13,338 个字段。同一只怪在下一次房间发送前，可能已经被读了两遍。',true);
+  }
+  function transport(down) {
+    return stage('TCP 传输','TCP',down?'房主 → 客机':'客机 → 房主','编码后的数据进入 TCP 字节流',
+      '发送端将消息交给传输层。对端要在房间推进时轮询并处理收到的数据。两端各自推进，收发之间可能跨多个显示帧。',
+      down?'619 KiB/s':'855 KiB/s','主测窗口内中继统计的该方向字节率，含各类消息及应用层成帧开销。',
+      '两端 TCP provider 收发平均只占 0.127 / 0.135 ms 每显示帧。这是调用线程的本地墙钟耗时。逐包排队和链路等待未分项测量。');
+  }
+  function proxy(guest) {
+    return stage('写回游戏对象','接收端物理步',guest?'客机 · SDK':'房主 · SDK','下一次代理检查把字段写回 Godot',
+      '协议层收到新版本后，复制节点在物理步检查角色和版本，再把变化的字段写回代理对象。画面随后才能读到这些值。',
+      guest?'1.152 ms':'1.607 ms','整端代理检查入口平均耗时 / 显示帧，包含写者身份判断。',
+      guest?'其中 setter 与绑定校验平均为 0.136 ms。客机收到字节、Core 应用、Godot 写回是三个不同的时刻。':'其中 setter 与绑定校验平均为 0.303 ms。大部分时间花在检查和取值等工作上。');
+  }
+  function draw(guest) {
+    return stage('插值并显示','画面看到新位置',guest?'客机 · 画面':'房主 · 画面','画面朝收到的最新位置移动',
+      '每个显示帧，游戏按已用时间在旧位置和最新目标之间插值。如果旧目标已经走完，新位置还没到，其他物体仍可移动，这只怪会暂时停住。',
+      guest?'106.169 ms':'60.265 ms','可见性与批次筛选通过且 ID 为 8 的倍数的代理，其相邻新采样步在画面上的观测间隔汇总 P95。',
+      (guest?'客机':'房主')+'远端代理状态年龄 P95 为 '+(guest?'150':'133.333')+' ms。插值时长上限为 100 ms；单个阶段所占的等待尚未逐对象测出。',guest);
+  }
+  const routes = [
+    {label:'房主 → 客机',a:'房主 · 这只怪的写入端',b:'客机 · 这只怪的观察端',ret:'返回路径 · 快照 ACK',msg:'客机确认已校验应用到协议副本的版本，房主据此生成后续差量。',steps:[
+      hostAI,collect(true),stage('选对象、构快照','房间发送轮次','房主 · Core','房主决定这一轮能发谁','先检查这条连接还可排入多少数据，并给写权回执留额度。Core 根据客机已确认的版本选对象、生成差量并批量压缩；额度用完后保留游标，下轮继续。',
+        '0.282 + 0.587 ms','筛选与构包 + 批量压缩，两项均为房主每显示帧均值。',
+        '一只怪即使已有新状态，也可能等下一轮。主测结束时房主累计 snapshot_budget_yields 为 225，表示因本轮包预算截断构包的次数。这个计数无法直接换算成丢包数或某只怪的等待。',true),
+      transport(true),stage('解码并应用','Core 收到快照','客机 · Core','客机把快照应用到协议层副本','客机推进房间时轮询数据、解开压缩快照、校验后更新协议层的对象版本，并发回确认。',
+        '0.101 + 0.374 ms','解码 + 校验应用，均为客机每显示帧均值。','解码很快。要找画面等了多久，还要看房主何时发送，以及客机何时推进、回写和显示。'),
+      proxy(true),draw(true)]},
+    {label:'客机 → 房主',a:'客机 · 这只怪的写入端',b:'房主 · 这只怪的观察端',ret:'返回路径 · 写权状态回执',msg:'房主确认已接纳的写权代次和序号，回给客机。',steps:[
+      guestAI,collect(false),stage('组批上传','客机写权状态','客机 · Core','客机把自己的新状态组批上行',
+        'Core 遍历持权记录，挑出本地有新状态的对象，编码、组批，然后交给出站队列。已有重试抑制和队列限制。',
+        '0.375 ms','客机整段写权发送均值，含能力探测与 flush / 显示帧。',
+        '客机缺少与房主快照对等的编码前运动预算。上行受限时，旧运动可能挤占后续业务确认需要的发送机会。',true),
+      transport(false),stage('接纳写权状态','校验与回执','房主 · Core','房主检查这份更新来自当前写者',
+        '房主按对象、写者、写权代次和序号处理上行状态；接纳后更新权威记录，并准备给客机的回执。',
+        '1.034 ms','主测房主“预测、世界、写权消息”合并接收入口 / 显示帧。','探针将三个入口合并计时，写权处理单独花了多少仍待细分。'),
+      proxy(false),draw(false)]},
+    {label:'拾取与结算',a:'客机 · 发起一次拾取',b:'房主处理后，结果返回客机',ret:'两个方向 · 请求上行，结果下行',msg:'这条路径跟踪一次拾取，数字来自专门的上行限速用例。',steps:[
+      stage('发现经验石','游戏发起拾取','客机 · 游戏','玩家进入拾取范围','游戏发现可拾取的经验石，准备带对象标识的拾取请求。下面跟踪这次操作直到双方账本确认。','240 颗','专项在两端各建立同一批 240 颗石头。客机约从启动后 7.0 秒、房主约从 7.3 秒开始尝试放置。','画面出现拾取效果和权威账本确认，是不同的观测点。'),
+      stage('排入业务队列','等待 RPC 额度','客机 · 业务 RPC','请求进入业务发送队列','业务层分批处理请求，限制同时在途的 RPC，并跟踪待确认条目；提交失败的操作可以重试。','13 → 16 条','同一对照中客机业务积压峰值，依次为不限速、上行限速，包含排队与在途。','业务排队条数与 TCP 待发字节衡量的是不同队列。'),
+      stage('提交给链路','与运动共享上行','客机 · 出站队列','拾取遇到先前已排入的运动数据','应用层可以优先选取业务操作。已经交给同一 TCP 字节流的旧数据仍然在前面，后来的请求要等排在它前面的字节发完。','约 764 KiB','与 5,222 ms 同一轮，客机 TCP/Core 待发峰值 782,280 B；配对不限速组为 53,220 B。','这是网络拥塞下的等待，即使生成拾取请求本身很快，玩家仍会很晚收到确认。',true),
+      stage('请求上行','TCP','客机 → 房主','请求经受限上行到达房主','历史专项中只有上行限速，持续 6 秒，两组都加入 40 ms 附加 RTT。','8 KiB/s','实验施加的上行限制。','这些条件与普通回环主测分开记录。限制解除后队列仍需要排空。'),
+      stage('核对归属','房主入账','房主 · 游戏','房主决定谁拾取并登记','房主收到请求后检查经验石、归属和拾取资格，记录获胜者与经验。','240 XP','专项复测中双方最终登记的经验。','本阶段独立耗时未在限速用例里分项测量。'),
+      stage('结果下行','回到发起端','房主 → 客机','房主将拾取结果发回','房主把已确定的拾取结果交给业务通道发送。客机收到后才能把本地账本推进到相同结果。','结果回执','此节点单项时长未单独采集。','若丢失确认，重试需要继续对应同一次业务操作。'),
+      stage('客机确认','双方账本收敛','客机 · 游戏','玩家终于拿到已确认的结果','干净版本复跑中，从放置经验石到全部收齐，无上行限速为 168 ms，上行受限为 5,222 ms。两组拾取与升级最终均对账。','168 → 5,222 ms','整批经验石从放置到收齐的端到端时间。','终点是客机首次登记第 240 颗，不含随后升级的确认。房主何时得知客机已处理，是另一个观测点。',true)]}
+  ];
+  const gameSource = '../../out/tmp/horde-stress-live-20261128-212601/checkout/horde-survivors-3d/';
+  const sdkSource = '../../../netcode/out/tmp/horde-queue-build/source/';
+  const sources = {
+    simulation: [gameSource+'arena/run.gd','游戏物理与写权申请 · run.gd 340、446 行'],
+    map: [gameSource+'arena/map.gd','地图移动与障碍检测 · map.gd 29 行'],
+    schema: [gameSource+'actors/enemy_replication.tres','怪物的 13 个同步字段 · enemy_replication.tres'],
+    node: [sdkSource+'engineplatform/godot/native_nodes.cpp','逐物理步复制入口 · native_nodes.cpp 375 行'],
+    bind: [sdkSource+'engineplatform/godot/scene_binding.cpp','采集与代理回写 · scene_binding.cpp 640、703 行'],
+    scriptGame: [sdkSource+'core/session/script_game.cpp','基线、变更比较与代理呈现 · script_game.cpp 247、321 行'],
+    nativeRpc: [sdkSource+'core/session/native_rpc.cpp','原生 RPC 的 Control 通道 · native_rpc.cpp 48 行'],
+    rpcResult: [sdkSource+'engineplatform/godot/native_rpc.cpp','RPC 结果轮询接口 · native_rpc.cpp'],
+    fixture: [gameSource+'benchmark/pickup_queue.gd','拾取夹具与计时端点 · pickup_queue.gd 17、63、89 行'],
+    low: ['../../out/tmp/horde-pickup-repro/clean/out/horde-survivors-3d/pickup-uplink/pickup-queue-C-1024-split-40ms-r1/guest.json','同组限速原始记录 · 客机'],
+    normal: ['../../out/tmp/horde-pickup-repro/clean/out/horde-survivors-3d/pickup-baseline/pickup-queue-C-1024-split-40ms-r1/guest.json','同组不限速原始记录 · 客机'],
+    counts: ['../../out/tmp/horde-current-stage-profile/checkout/out/horde-survivors-3d/timing-dual-window/detailed-timings.csv','主测原始分项及代理检查计数'],
+    conversion: [sdkSource+'engineplatform/godot/game.cpp','Godot 与 Core 数据转换 · game.cpp 928、984 行'],
+    pump: [sdkSource+'core/session/game_session.cpp','轮询、应用、确认与发送 · game_session.cpp'],
+    snapshot: [sdkSource+'core/state/replication.cpp','按连接构包与快照应用 · replication.cpp 486、723 行'],
+    codec: [sdkSource+'core/state/snapshot_codec.cpp','压缩字典和批量编码 · snapshot_codec.cpp'],
+    writer: [sdkSource+'core/session/object_authority.cpp','写权状态接纳与上传 · object_authority.cpp 342、607 行'],
+    outbound: [sdkSource+'core/session/outbound.cpp','队列与发送预算 · outbound.cpp 86 行'],
+    tcp: [sdkSource+'network/tcp/provider.cpp','TCP 写队列与轮询 · provider.cpp 448、500 行'],
+    room: [sdkSource+'engineplatform/godot/native_session.cpp','Godot 房间驱动 · native_session.cpp 114、239 行'],
+    pose: [gameSource+'actors/state.gd','代理姿态与插值 · state.gd 57、63 行'],
+    render: [gameSource+'arena/view.gd','逐怪呈现 · view.gd 111 行'],
+    battle: [gameSource+'combat/battle.gd','光环与刀击的命中位置 · battle.gd 195、206 行'],
+    claims: [gameSource+'arena/run.gd','发现、裁决与确认拾取 · run.gd 573、609、633 行'],
+    ledger: [gameSource+'combat/ledger.gd','经验石归属与经验版本 · ledger.gd 50 行'],
+    rpc: [gameSource+'net/channel.gd','业务队列与有序派发 · channel.gd 54、144、240 行'],
+    measurements: ['1024怪压力场景卡顿交接.md','主测及独立逐怪探针'],
+    restricted: ['验收/T3.md','受限上行实测 · T3']
+  };
+  function review(now,waste,move,order,refs) {
+    return {now,waste,move,order,refs};
+  }
+  function movementReview(host) {
+    return review(
+      (host?'房主':'客机')+'的 Godot 物理回调遍历怪物，检查写权，给本端持权者更新目标、移动和采样步。主测整端 AI 平均 '+(host?'12.506':'10.238')+' ms/显示帧，含游戏模拟。',
+      (host?'等待写权或正在回收的怪已有跳过分支。其余存活怪仍逐个查询 is_write_ready()。独立探针里房主的逐怪写权查询合计 3.072 ms/显示帧。':'客机既在 AI 循环逐怪查写权，又在 request_writers() 中扫描运动、生命和怪物表找待申请者。后者在主测占 1.051 ms/显示帧。独立 AI 探针里的写权查询为 2.681 ms/显示帧。')+'候选做法是维护“已可写”和“待申请”两张表。收到授权后仍要等绑定初始化、同代基线安装；失权、重绑和退出时更新集合并清理 local_motion_writer。',
+      '普通怪的方向、避障和候选位置可分批并行。物理步开始时复制玩家位置、只读障碍和怪物数值，每个任务写独立结果区。先量数据准备、分派及等候的开销，再决定批大小。逐只派任务会放大这些固定成本。',
+      '同一步后续战斗会读位置。结果需在消费前按对象、写权代次和独立的任务序号合并。source_step 来自房间网络时间，连续物理回调可能同值。冲锋预警、冷却、死亡与写权回收有游戏副作用，应由主线程按原顺序提交。网络可以少报位置，游戏仍要模拟必要的物理步。',
+      ['simulation','map','bind','measurements']);
+  }
+  function captureReview(host) {
+    return review(
+      (host?'房主':'客机')+'的复制节点在物理回调中逐字段调 Godot getter，再将 Variant 转成协议值。稳定写者在样本有变化时才实际 capture 或 submit。读属性及有效性检查平均 '+(host?'2.088':'1.855')+' ms，转换与提交 '+(host?'1.899':'1.839')+' ms，均按整端每显示帧统计。',
+      '普通怪的 13 项里同时有经常变化的位置、朝向、source_step，和很少变化的 entity_id、species。游戏刚算完移动，通用绑定又逐项读取。碰上两个物理步和一次房间推进，中央发送决策之前就可能重复付出全套读取成本。仅在发包处限频省不掉这段。',
+      '先让运动更新以类型明确的数值写入最新状态，或只标记对象和变化字段；调度器有余量时再批量取值。已有不可变数值后，量化、打包适合批量交给工作线程。通用 getter、动态脚本属性和同步提交仍有主线程工作。',
+      '同一位置、朝向、采样步必须来自同一版本。首次生成、写权交接、重新可见时保留完整基线；生命值和动作更新按各自语义处理。通用 getter 可能触发解绑，现有逐次有效性检查在这条路径上仍有用。保留同步提交可能触发的本地回写。',
+      ['schema','bind','conversion','scriptGame']);
+  }
+  function transportReview(down) {
+    return review(
+      (down?'房主出站、客机轮询接收。':'客机出站、房主轮询接收。')+'在这个原生 TCP provider 中，send_tcp 拷贝并排帧，poll_tcp 驱动非阻塞 socket 读写。房间随显示帧调用它；这条实现没有专用 I/O 线程。',
+      (down?'普通回环的房主下行平均 619 KiB/s。':'普通回环的客机上行平均 855 KiB/s。')+'两端 provider 收发平均仅 0.127 / 0.135 ms/显示帧。普通回环缺少同一版本的时间线，推进间隔、队列和显示各占多少仍未知。独立限速专项确实记录到待发字节积压。',
+      '若主线程停顿期间仍需收发，可让一个 I/O 线程独占 socket、部分写偏移和 provider 队列，跨线程交付带所有权的字节及事件。它能继续排空已交付的数据，新增的拷贝、唤醒与排队仍需测量。',
+      '单连接字节有序，半包、断线、重连和关闭都要由同一拥有者处理。后台收到了字节，Core 和 Godot 仍要消费才会显示。两级队列要有容量和队龄反馈，发送线程也无法增加受限链路的带宽。',
+      ['tcp','room','pump','measurements']);
+  }
+  function proxyReview(guest) {
+    return review(
+      (guest?'客机':'房主')+'复制节点在物理步检查角色和版本，再按字段变化掩码调用 setter。入口平均 '+(guest?'1.152':'1.607')+' ms/显示帧，其中 setter 和绑定校验 '+(guest?'0.136':'0.303')+' ms。',
+      '已有变化掩码会跳过未变字段。仍可省的是大量对象被唤醒后才发现无需写入。'+(guest?'在主测的 idle 与 changed 两类代理返回中，客机 idle 占 77.3%（763.19 / 986.77 次每帧）；分母不含识别为写者的入口。':'主测房主在 idle 与 changed 两类代理返回中有 56.0% 为 idle。扣除 setter 后的角色、版本查询和转换合计 1.304 ms/显示帧。')+'不能把入口耗时全部列为可节省时间。',
+      'Core 接受变化时可登记对象 ID，同一绑定的普通属性在下一物理步集中写回；合并的是待处理 ID。当前原生路径关闭全量快照变更事件，可设计紧凑的本地 ID 列表，避免给每个对象派发脚本信号。Godot setter 继续在主线程运行。',
+      '还要登记本地写权请求、拒绝或取消、基线就绪、创建和可见性变化。申请中的预测值可能改变，而对象 revision 仍相同。setter 可能重入并销毁或重绑节点，逐次核对绑定代次。需要观察中间变化的属性应保留逐次通知。正在进行的插值继续按显示帧推进。',
+      ['node','bind','scriptGame','counts']);
+  }
+  function displayReview(guest) {
+    return review(
+      (guest?'客机':'房主')+'在显示帧对怪物调用 advance_enemy_pose，随后筛可见性、构造变换并写入 MultiMesh。独立回放的姿态更新与插值整段平均 '+(guest?'1.493':'1.566')+' ms/显示帧，含提前返回的对象。',
+      '显示循环在可见性检查前已推进姿态。本端写者会早退；已到达目标的代理仍可能被访问。可维护正在插值和收到新目标的集合，静止者空闲时跳过数学运算。追踪采样步和切换代次的唤醒仍有作用。',
+      '可把开始姿态、目标和统一的帧时间装入数组，分批计算插值或可见实例的变换缓冲，再由主线程提交。正在平滑移动的对象每个显示帧都需要正确的姿态；降低网络采集频率后尤其如此。',
+      '战斗里的光环和刀击也读取 observed_position()，代理返回的就是画面位置。若跳过屏外更新或延迟一帧，命中对象可能改变。要么保证查询时得到同一时刻的插值，要么先分离战斗与显示位置，并对照命中账本。代次更替或瞬移时清除旧插值。',
+      ['pose','render','battle','measurements']);
+  }
+  const downstreamReviews = [
+    movementReview(true),
+    captureReview(true),
+    review(
+      '房主在 Godot 主线程推进房间时，为每个连接算可用额度，先安排写权回执，按可见性、对端已确认版本及游标构包，再批量压缩、入队。',
+      '可靠有序 TCP 下，房主已在编码前检查两级队列的 64 KiB 窗口、最老队龄 50 ms 和本轮包额度。已经发过的同一版本也有重试抑制。可观察的是扫描多少候选才产出一个有效记录，以及预算让步后哪些对象等得最久。筛选构包均值 0.282 ms，压缩 0.587 ms，入 Core 队列 0.001 ms。',
+      '优先试验把一批已选包的纯压缩放后台。同批包以同一份已确认字典为起点，每包使用自己的匹配工作区。任务须一起冻结原包、字典内容、anchor_id 和连接代次。房间线程按序编序并维护历史；若直接用现有 wrap，它会读取提交时的 anchor_id，后台期间收到 ACK 后可能给旧字典载荷写上新 ID。在双人房实际只有一个远端，可按连接并行的空间很小。',
+      '构包过程会更新游标和已发送记录。当前 send_messages 返回 void，可逐包跳过。后台批次返回时要重验额度并获知实际接纳的包，再登记相应游标和已发送状态。同连接取消旧批不得回滚已提交的新进度。使用原字典 ID；字典失效或压缩无收益时回退原始快照，房间或连接已更替则废弃整批并隔离旧进度。计入分派、拷贝和等批的代价，对照压缩字节数、帧尾部和状态年龄。',
+      ['pump','snapshot','codec','outbound']),
+    transportReview(true),
+    review(
+      '客机在房间轮询中处理快照。压缩包先找字典解码，再校验并应用到 Core；成功后更新接收历史、发编码确认与状态确认，并处理应用结果。',
+      '平均解码 0.101 ms、校验应用 0.374 ms、后续通知 0.001 ms，均按整端每显示帧统计。批量应用已经暂存并校验记录。当前可见怪更新间隔 P95 106.169 ms，单凭这些 CPU 段无法解释大部分间隔；还需要同一版本的发送、轮询和显示时间。',
+      '若包量增长，可把拥有独立输入字节且字典已就绪的解压工作分批预处理，单个房间拥有者按收包次序应用。双人回环里可转移的解码耗时很小，推迟到下一帧反而可能增加一整帧的等待。',
+      '同一连接后包可能用到先前接纳的字典或对象基线。缺字典要走现有重置路径，校验失败不得更新历史或发成功确认。后台不能并发修改 replica、复用中的暂存区或 Godot 节点。',
+      ['pump','snapshot','codec']),
+    proxyReview(true),
+    displayReview(true)
+  ];
+  const upstreamReviews = [
+    movementReview(false),
+    captureReview(false),
+    review(
+      '客机在新的网络 tick 遍历写权记录，跳过非本地、已确认或暂不需重传者。符合条件的记录编码、按包大小组批，成功交给 Core 后标记已提出的序号。',
+      '已有字差量、组批和重试抑制。0.375 ms 含能力探测及整段写权发送。Core 的 Game 队列有 256 KiB 上限，TCP provider 默认总队列 512 KiB；缺的是房主快照那样的编码前预算。链路变慢时，每个新版本仍可能进入发送流程，已经排好的旧运动会占用后续可用字节。',
+      '先在编码前按连接待发字节、最老队龄和 CPU 余量选对象。仅对可覆盖的运动保留每对象、每写权代次的最新值，给业务、回执及写权恢复留额度，普通运动允许本轮发零个。批量编码只有在输入已冻结、仍测到明显 CPU 开销时才值得转线程。',
+      '保留自 confirmed 以来变过的所有 word 的最终值，包括改回旧值的字段；房主以当前已接纳状态还原。保留缺确认重试。游戏属性 source_step 与上行协议头不同，submit_scene_sample 的头部 step 为 0，顺序由 epoch 和 sequence 保证。入队失败不得当成已提出或已确认。写权转移清掉旧代次待发位置。按等待时间提升普通怪优先级，并监测长时间未获服务的对象。',
+      ['writer','pump','outbound','restricted']),
+    transportReview(false),
+    review(
+      '房主在房间收包路径核对对象、写者、写权代次和序号，检查格式、还原有效状态并提交。SDK 支持自定义验证，这个 Godot 模型注册路径没有传入验证回调。批量更新的待发回执可按对象合并。',
+      '当前 1.034 ms 是预测、世界和写权三个入口在房主的合计，无法当成写权的独占成本。先分开量每类消息、过期或重复样本数、差量还原和实际提交。重复消息仍可能需要把当前确认发回。',
+      '包头与记录边界等无副作用的解析可后台批处理。差量还原依赖当前已接纳的值，提交回调会读写房间。可在冻结基线上预计算候选值，再回房间线程复查；同一对象的有依赖样本顺序处理。',
+      '接纳时重查 writer、epoch、序号、对象可见性和当前基线。只有提交成功才能推进 confirmed、基线版本及回执。旧写者迟到、回调触发换权、断线重连都不能让过期结果覆盖新状态。',
+      ['writer','pump','measurements']),
+    proxyReview(false),
+    displayReview(false)
+  ];
+  const pickupReviews = [
+    review(
+      '客机在游戏物理回调中检查玩家状态。到期后把下一次检查设为当前游戏 step + 5。step 来自房间时间，可能跳步，也可能在两次物理回调间相同。按距离、是否已有归属、重试时间和排队标识筛选，用同一颗石头的申请序号组批。',
+      '已有频率门槛、距离平方比较、待请求去重和组批。掉落大量累积时，仍会反复走过已分配或远处的石头。可维护未归属集合，数量足够大时再按地图格找附近候选。240 颗是专项规模，本步骤的 CPU 尚无独立计时。',
+      '候选很多时，可把石头 ID、位置、玩家位置封成一份只读快照，后台返回附近 ID。普通数量下，主线程查小集合可能更便宜。若接受下一步才提交，要量这一次延后给首次拾取反馈带来的等待。',
+      '在主线程重新确认玩家存活、房间轮次、石头仍可申请和是否已排队，本地候选半径为 1.95。首次申请才分配序号并播放吸附；若未确认，重提沿用原序号，重新设置下次尝试时间，并再次提交。客机检测只产生请求，归属由房主决定。',
+      ['claims','rpc','fixture']),
+    review(
+      '客机业务层把操作排入优先 FIFO，显示帧的 _process 检查在途 RPC、完成和失败，分配序号并发出。已有在途上限 48，其中为优先业务预留 8 个位置。',
+      '已经在跨帧异步等结果。潜在额外成本是每帧检查在途项、优先插入时移动数组元素。普通回环客机业务积压峰值只有 4，缺少证据表明它是主卡点。先记录扫描条数、最老请求年龄与重试原因。',
+      '继续由一个主线程拥有队列。如果大量 RPC 同时在途，成功完成通知需要扩展 SDK（现有接口轮询 is_finished 并提供失败回调），同时保留到期重试；若优先插入真成热点，再用两条 FIFO 来避免搬移。把少量 RPC 各交一个工作线程不会改变链路等候。',
+      '发送时序号、失败重试的原序号、按业务键去重及关键请求预留额度需一致。RPC 提交成功、RPC 已完成和权威拾取入账是三个时刻。重复的同一申请可合并，不同石头的待确认操作都要保留。',
+      ['rpc','rpcResult','normal','low']),
+    review(
+      '业务 RPC 进入 SDK 出站与 TCP provider，和怪物写权运动共用客机上行。一旦老字节已经排到同一字节流前面，后面提交的拾取无法超过它。',
+      '业务队列已有优先级，但作用范围止于尚未提交的数据。同组限速原始记录为 782,280 B（约 764 KiB）待发，业务队列峰值 16，最老业务队龄峰值 5,903 ms。字节覆盖 TCP/Core，各峰值可能出现于不同帧。队列字节里各种消息各占多少仍需分项；该峰值不能全算到运动上。',
+      '最有效的调度点在入队前。限制可覆盖运动的在途字节和队龄，按连接余量发最新运动，为业务留出发送机会。原生拾取 RPC 使用 Control 通道，Core 已额外预留 128 KiB 和 128 条队列容量；Core 和 provider 仍按 FIFO 出队，预留增加可接纳的容量，达到硬上限时仍可能拒绝。后台发送适合提高排空连续性，无法让已入流的字节让路。',
+      '部分写出的帧及已发出的可靠业务要继续有序完成，队列满时让上游明确感知压力。若要在已经发出的运动前交付业务，需要独立的有序域并重新处理跨流依赖，属于传输协议变更；共享物理上行仍要做流量控制。',
+      ['nativeRpc','outbound','tcp','low']),
+    review(
+      '请求通过 TCP 上行到房主。专项以 8 KiB/s 限制客机上行 6 秒，另加 40 ms RTT。专项记录放置、首次与全部登记、队列峰值；链路服务、排队和 CPU 尚无逐请求分项。',
+      '没有证据表明拾取本身的包处理在此消耗了数秒。已排队的字节必须分享有限带宽，两端房间又要等显示帧才轮询。专项给出端到端结果，没有单个拾取请求的完整排队、到达时间线。',
+      '独立 I/O 线程可在渲染停顿时继续处理 socket，适合用停顿实验检验。若瓶颈就是 8 KiB/s，收益应来自更少的竞争字节和更小的队列。分别打点请求进入 provider、首次写出和房主读到的时刻。',
+      '房主收到字节后仍按房间、玩家、业务序号派发。工作线程可交付拥有独立内存的数据，不能直接触发 Godot 账本回调。恢复时仍要限制非关键运动注入，避免刚排空的队列再次堆满。',
+      ['tcp','fixture','normal','low']),
+    review(
+      '房主检查房间状态及玩家资格。未归属石头还要在房主裁决半径 3.0 内。take_stone 首次成功时确定 winner，并推进总经验、未分配经验、等级和经验版本。已归属且请求者仍合格时，返回原获胜者。经验达到阈值时才升级。',
+      '重试和多人争抢时重查归属是正确性所需。已有首次生效判断和批量回包。若大量失败请求耗时，可先计数查表、距离校验和已判定重复项；这一阶段在限速专项没有独立耗时。',
+      '大量请求的只读候选距离可以预筛。最终裁决继续由房间的一个拥有者按派发顺序执行。让多个任务分别判断“石头尚无归属”后直接入账，会让同一颗石头有两个胜者，也会争写共享经验版本。',
+      '以裁决瞬间的资格和石头状态为准。一次成功同时确定归属、经验和版本，再生成结果、检查升级。重复请求回同一获胜者，多人争抢和断线重试时两端仍应得到相同账本。',
+      ['claims','ledger','restricted']),
+    review(
+      '房主构建结果，内含石头与获胜者列表以及 XP 版本和总账，先在本地处理，更新升级状态，再把 PICKUP 排入业务通道。客机随后按业务序号派发。',
+      '一次结果已经能携带多颗石头，共享经验快照。收到重试后再发送已确定归属有助于收敛。可量字节和重复结果比例；只保留最后一条结果会抹掉中间石头的归属，专项未给出这一步的独立耗时。',
+      '出站等待可以异步。若编码成为热点，主线程先冻结已提交结果的数值副本，再批量序列化；同一接收方仍按既定序号交付。当前消息长度有上限，优先复用已有批量格式。',
+      '石头 ID 与获胜者的映射、经验版本和升级触发顺序要对应同次结算。版本较新的总经验可覆盖旧总数，每颗石头的归属仍须送达。拒绝结果也要保留对应的申请序号，避免给后续申请错误地延后重试。',
+      ['claims','rpc','ledger']),
+    review(
+      '客机核对房间轮次及发送者为房主，按业务序号处理结果。receive_pickup 按 xp_version 决定是否更新总账，然后逐颗登记 winner 并清掉该石头的重试状态。结果确认与本地吸附效果分开。',
+      '即使旧版本的经验总账需要跳过，包里仍可能有本地缺失的石头归属。按整包版本一律丢弃会留下悬挂申请。可对重复表现、探针和已经登记的相同 winner 分别计数，再判断哪些可安全跳过。',
+      '维护账本、清理请求与派发升级由主线程顺序处理。纯诊断的汇总或格式化可消费只读事件副本；需要立即影响玩家交互的确认要及时提交。专项的 168 / 5,222 ms 是 240 颗全部收齐的总时间。',
+      '同一颗石头由房主入账一次，客机保持总经验版本单调。重收同一结果能清理等待且不会再次升级。分别核对首次和全部确认时间、双方 XP、石头归属、升级次数及剩余待确认数。',
+      ['claims','fixture','normal','low'])
+  ];
+  const reviews = [downstreamReviews,upstreamReviews,pickupReviews];
+  const findings = [
+    [
+      '修正可写条件。收到授权后还要等同代基线就绪，失权时也要清除本地写者标记。',
+      '修正重复工作的范围。稳定写者每步读取和转换，Core 已对相同值去重。类型化采集需覆盖非运动字段的写入。',
+      '补全异步提交条件。每包绑定原字典 ID，重验队列额度，按实际接纳结果更新发送记录。任务取消要保留较新批次的进度。',
+      '修正等待归因。非阻塞 socket 由房间轮询。普通回环只能证实本地收发用时较低，逐版本的等待尚未拆分。',
+      '确认先校验并应用，再更新字典历史和发送确认。客机解码平均 0.101 ms，分派任务的净收益待测。',
+      '补全代理唤醒条件。无新快照时，本地写权申请也可能改变呈现值。仅靠收包登记 ID 会漏更新。',
+      '修正指标口径。106.169 ms 是抽样代理观察到新采样步的间隔 P95；由此无法推出冻结时长或单包时延。'
+    ],
+    [
+      '补全基线就绪和结果排序。两个物理回调可以共用一个游戏 step；后台任务要有独立的单调序号。',
+      '确认 3.847 ms 包含整段。每步可重复读取同样的字段，只有变化才会提交新写权样本。',
+      '确认编码前预算缺口。编码后的硬限已存在；覆盖待发值须保留相对已确认序号的变化和首次等待时刻。',
+      '确认 855 KiB/s 汇总了上行各类消息。常规回环的各段等待未测，同连接 FIFO 的积压由另一项限速实验观测到。',
+      '修正校验范围。此示例有协议与写权检查，注册时未传自定义模型验证回调。1.034 ms 合并计量了三类接收入口。',
+      '确认房主代理入口含写者识别。1.607 ms 中 setter 及绑定校验占 0.303 ms，变更驱动仍需处理基线和生命周期。',
+      '确认光环和刀击使用代理的显示位置。异步计算姿态必须保持同一步战斗读取的一致性；60.265 ms 是可见样本更新间隔 P95。'
+    ],
+    [
+      '修正申请与重试。首发分配序号并播放吸附，重提沿用序号、刷新期限。客机用 1.95 半径筛候选。',
+      '确认 48 个在途位置和 8 个优先预留。等待结果已跨帧；若改用成功通知，需新增 SDK 接口。',
+      '修正预留的含义。原生 RPC 已有 Control 准入容量，同连接 FIFO 仍会让前面的运动字节先发。',
+      '修正专项口径。限速组首颗和全部登记仅差 1 ms。现有记录不能把此前的等待归给某个包，也未测画面流畅度。',
+      '确认幂等裁决的条件。玩家仍有资格时可返回已有获胜者；未归属的石头还要通过房主 3.0 半径检查。',
+      '修正拒绝语义。匹配申请序号后延后重试，成功消息按石头 ID 和获胜者登记。经验总账可更新，逐颗归属仍须送达。',
+      '明确结束点。5,222 ms 截止于客机首次登记第 240 颗，升级另行计时。旧版本的经验总账也可能附有仍需登记的石头。'
+    ]
+  ];
+  function button(label,cls,action) {
+    const b=document.createElement('button'); b.type='button'; b.className=cls; b.textContent=label;
+    b.addEventListener('click',action); return b;
+  }
+  function part(tag,text) {const e=document.createElement(tag);e.textContent=text;return e;}
+  let routeIndex=0, stepIndex=0;
+  const routeButtons=routes.map((r,i)=>button(r.label,'switch',()=>selectRoute(i)));
+  byId('routes').append(...routeButtons);
+  const picker=byId('audit-picker');
+  routes.forEach((route,i)=>{
+    const group=document.createElement('optgroup');group.label=route.label;
+    const column=part('section',''), list=part('ol','');
+    column.append(part('h3',route.label),list);
+    route.steps.forEach((step,j)=>{
+      const option=part('option',route.label+' · '+String(j+1).padStart(2,'0')+' '+step.name);
+      option.value=i+'-'+j;group.append(option);
+      const row=part('li',''), jump=part('a',step.name);
+      jump.href='#step-analysis';
+      jump.addEventListener('click',()=>selectRoute(i,j));
+      row.append(jump,part('p',findings[i][j]));list.append(row);
+    });
+    picker.append(group);
+    byId('review-list').append(column);
+  });
+  picker.addEventListener('change',()=>{
+    const [route,step]=picker.value.split('-').map(Number);
+    if(route===routeIndex) selectStep(step);
+    else selectRoute(route,step);
+  });
+  function selectRoute(i,initialStep=0) {
+    routeIndex=i; routeButtons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+    const r=routes[i];
+    byId('sender').textContent=r.a; byId('receiver').textContent=r.b;
+    byId('return-title').textContent=r.ret; byId('return-text').textContent=r.msg;
+    for(const id of ['sending','wire','receiving'])byId(id).replaceChildren();
+    r.steps.forEach((s,j)=>{
+      const n=String(j+1).padStart(2,'0');
+      const b=button('',j===3?'bridge':'node'+(s.hot?' hot':''),()=>{selectStep(j);if(matchMedia('(max-width:760px)').matches)byId('inspector').scrollIntoView({block:'nearest'});});
+      b.dataset.step=j; b.setAttribute('aria-label','第 '+(j+1)+' 步，'+s.name+(s.hot?'，卡点':''));
+      if(j===3)b.textContent=n+' · '+s.name;
+      else {const index=part('span',n);index.className='n';b.append(index,part('strong',s.name),part('small',s.cue));}
+      byId(j<3?'sending':j===3?'wire':'receiving').append(b);
+    });
+    selectStep(initialStep);
+  }
+  function updateReview(j) {
+    const route=routes[routeIndex], step=route.steps[j], item=reviews[routeIndex][j];
+    picker.value=routeIndex+'-'+j;
+    byId('audit-path').textContent=route.label+'　/　步骤 '+String(j+1).padStart(2,'0')+' 调度分析';
+    byId('audit-title').textContent=step.name;
+    byId('audit-verdict').textContent=findings[routeIndex][j];
+    for(const field of ['now','waste','move','order']) byId('audit-'+field).textContent=item[field];
+    const links=item.refs.map(key=>{
+      const [path,label]=sources[key], link=part('a',label);
+      link.href=path;return link;
+    });
+    byId('audit-links').replaceChildren(part('strong','实现与实测'),...links);
+  }
+  function selectStep(j) {
+    stepIndex=j;const s=routes[routeIndex].steps[j];
+    byId('board').querySelectorAll('[data-step]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.step)===j)));
+    byId('step-id').textContent='步骤 '+String(j+1).padStart(2,'0')+' / 07';
+    for(const [id,value] of Object.entries({'step-place':s.where,'step-title':s.title,'step-action':s.action,'step-metric':s.metric,'step-unit':s.unit,'step-why':s.why})) byId(id).textContent=value;
+    byId('prev').disabled=j===0;byId('next').disabled=j===6;
+    updateExample(j);
+    updateReview(j);
+    byId('announce').textContent=routes[routeIndex].label+'，第 '+(j+1)+' 步，'+s.title;
+  }
+  function updateExample(j){
+    const cells=byId('sample-cells');cells.replaceChildren();
+    if(routeIndex===2){
+      byId('sample-title').textContent='一次成功拾取 · 步骤示意';
+      const statuses=[['客机请求',['已发现','业务排队','已提交待写','在途','已送达','已送达','流程结束'][j]],['房主账本',j<4?'待处理':'已登记'],['客机账本',j<6?'待权威结果':'已登记']];
+      statuses.forEach(([label,value])=>{const cell=part('div',label);cell.className='sample-cell';cell.append(part('strong',value));cells.append(cell);});
+      return;
+    }
+    byId('sample-title').textContent='位置示意 · 一只怪从 x = 12.0 移到 12.3 米';
+    const positions=[['写入端位置',12.3],['对端协议层副本',j>=4?12.3:12.0],['对端画面位置',j>=6?12.2:12.0]];
+    positions.forEach(([label,x])=>{
+      const cell=part('div',label);cell.className='sample-cell';const track=part('div','');track.className='sample-line';track.setAttribute('aria-hidden','true');
+      const dot=part('i','');dot.style.left=(6+(x-12)/.3*88)+'%';track.append(dot);cell.append(part('strong',x.toFixed(1)+' m'),track);cells.append(cell);
+    });
+  }
+  byId('prev').onclick=()=>selectStep(stepIndex-1);byId('next').onclick=()=>selectStep(stepIndex+1);
+  const costs=[
+    ['整帧','35.895 / 50.415','31.963 / 42.765'],['SDK 合计','10.198 / 15.113','7.852 / 10.914'],
+    ['逐对象复制','6.832 / 10.965','5.780 / 8.310'],['　持权采集与提交','4.162 / 6.767','3.847 / 5.733'],
+    ['　代理检查及回写','1.607 / 2.478','1.152 / 1.678'],['房间推进','3.367 / 4.810','2.072 / 2.827'],
+    ['　挂载核对','0.930 / 1.308','0.908 / 1.214'],['　TCP provider 收发','0.127 / 0.187','0.135 / 0.197']
+  ];
+  costs.forEach(row=>{const tr=document.createElement('tr');row.forEach(v=>tr.append(part('td',v)));byId('costs').append(tr)});
+  // The first 24 complete host frame intervals in the phase experiment, after the first counter sample.
+  const frameTrace=[[33.5,512],[40.2,0],[31.5,512],[35.5,0],[38.7,512],[26.8,0],[28.2,512],[25.9,0],[21.9,512],[23.5,0],[41.5,512],[24.6,0],[24.8,512],[16.9,0],[18.4,0],[25.8,512],[34.4,0],[22.6,512],[16.0,0],[28.2,0],[23.2,512],[25.2,0],[24.7,512],[31.0,0]];
+  const clocks=[[14,23.12,26.09,56,22.10],[262,34.04,39.45,296,32.60],[51,45.34,54.09,18,46.05],[7,62.02,73.31,4,59.51]];
+  const modes=['物理补步','限频后扎堆','上行排队','卡住 300 ms'];
+  let mode=0,ticks=2,frameIndex=0,limited=true,proposal=false;
+  const modeButtons=modes.map((m,i)=>button(m,'switch',()=>showMode(i)));
+  byId('cases').append(...modeButtons);
+  function layout(tag,title,lead,extra,widget){
+    byId('replay').innerHTML='<div class="replay-grid"><div><div class="lab-tag">'+tag+'</div><h3>'+title+'</h3><p>'+lead+'</p><p class="explain">'+extra+'</p></div><div class="display">'+widget+'</div></div>';
+  }
+  function options(target,labels,active,handler){
+    byId(target).replaceChildren(...labels.map((label,i)=>{const b=button(label,'switch',()=>handler(i));b.setAttribute('aria-pressed',String(active===i));return b;}));
+  }
+  function showMode(i){
+    mode=i;modeButtons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+    if(mode===0){
+      layout('主测 · 按物理步数分组','补步较多的帧，整帧也较长',
+        '一个显示帧决定玩家何时看到下一幅画面。帧变长时，游戏可能在画下一幅之前补跑多个物理步。默认复制跟着物理步运行，采集和代理检查也跟着多做。',
+        '切换步数可比较同一场的帧时分布。补步会增加工作，也可能是上一帧已慢的结果，这组观测无法单独判定最先变慢的环节。',
+        '<div class="choices" role="group" aria-label="每帧物理步数" id="clock-options"></div><div class="clockrow"><span>物理复制</span><div id="pulse-list" class="pulses"></div></div><div class="clockrow"><span>房间推进</span><span class="pulse room" style="width:auto">1 次机会</span></div><div class="result" id="clock-value"></div><p id="clock-context" class="minor"></p>');
+      updateClock();
+    }else if(mode===1){
+      layout('实验回放 · 60 ms 采集间隔','少读了字段，但怪物集中到同一帧',
+        '实验把每端 512 只普通怪分为两组，分批启用 2 个网络 tick 的间隔。当前实现从上次实际采集起算，延迟可能让两组的下一次到期时间重合。',
+        '右图取第一场房主连续 24 个帧区间。整段采样记录的 464 帧中，267 帧采 0 只，197 帧采 512 只。人物字段已从计数扣除。',
+        '<div class="minor">普通怪采集数 · 每根柱为一个连续显示帧</div><div class="trace" id="trace" role="img" aria-label="24 个显示帧的采集数，高柱 512 只，底部短线 0 只"></div><div class="range"><input id="frame-slider" type="range" min="0" max="23" aria-label="选择回放帧"><output id="frame-num"></output></div><div class="controls"><button type="button" class="frameBtn" id="minus">← 上一帧</button><button type="button" class="frameBtn" id="plus">下一帧 →</button></div><div class="result" id="trace-value"></div><p id="trace-hint" class="minor"></p>');
+      frameTrace.forEach((x,k)=>{const mark=document.createElement('i');if(x[1])mark.className='full';byId('trace').append(mark);});
+      byId('frame-slider').oninput=e=>updateFrame(Number(e.target.value));byId('minus').onclick=()=>updateFrame(frameIndex-1);byId('plus').onclick=()=>updateFrame(frameIndex+1);updateFrame(frameIndex);
+    }else if(mode===2){
+      layout('专项回放 · 240 颗经验石','受限上行时，客机晚约 5 秒登记拾取',
+        '两组实验都额外加入 40 ms RTT。从放置经验石到全部收齐，区别在于是否限制客机上行。切换条件可以看到同一时间尺度上的差距。',
+        '在受限组，运动数据和拾取请求共用上行。RPC 队列优先级无法把新请求移到已经提交给 TCP 的旧字节之前。不限速组首次与全部登记为 167、168 ms，限速组为 5,221、5,222 ms。两组均完成升级对账，默认无窗口专项未测画面流畅度。',
+        '<div class="choices" id="uplink-options" role="group" aria-label="上行条件"></div><div style="margin-top:12px">全部拾取确认</div><div class="result" id="uptime"></div><div class="duration" id="duration"><i></i></div><div class="scale"><span>0 s</span><span>6 s</span></div><p class="minor" id="up-hint"></p>');
+      updateUplink();
+    }else{
+      layout('机制示意 · 假设整帧停顿 300 ms','恢复的第一帧，需要补五份旧位置吗？',
+        '假设普通怪的目标采集周期为 60 ms。停顿横跨五个名义周期。当前限频判断会在下一个可执行机会检查“是否到期”，只读取当时的值；大量对象可能同时到期。',
+        '切换到候选策略，看它会把什么留到以后。实测的分组回放没有主动注入停顿。300 ms 场景只用于比较恢复规则。',
+        '<div class="choices" id="pause-options" role="group" aria-label="恢复策略"></div><div class="controls" aria-hidden="true"><span class="pulse">60</span><span class="pulse">120</span><span class="pulse">180</span><span class="pulse">240</span><span class="pulse">300 ms</span></div><h3 id="pause-title"></h3><p id="pause-text"></p>');
+      updatePause();
+    }
+  }
+  function selectChoice(target,i){Array.from(byId(target).children).forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));}
+  function updateClock(){
+    if(!byId('clock-options').children.length)options('clock-options',['1 步','2 步','3 步','4 步'],ticks-1,i=>{ticks=i+1;updateClock();});
+    selectChoice('clock-options',ticks-1);const row=clocks[ticks-1];
+    byId('pulse-list').replaceChildren(...Array.from({length:ticks},(_,i)=>{const s=part('span',String(i+1));s.className='pulse';return s;}));
+    byId('clock-value').textContent='房主 '+row[1].toFixed(2)+' ms';
+    byId('clock-context').textContent='每显示帧平均值。房主 '+row[0]+' 帧，P95 为 '+row[2].toFixed(2)+' ms；客机 '+row[3]+' 帧，平均 '+row[4].toFixed(2)+' ms。';
+  }
+  function updateFrame(k){
+    frameIndex=Math.max(0,Math.min(k,frameTrace.length-1));const [ms,count]=frameTrace[frameIndex];
+    Array.from(byId('trace').children).forEach((b,i)=>b.dataset.active=String(i===frameIndex));
+    byId('frame-slider').value=frameIndex;byId('frame-slider').setAttribute('aria-valuetext','第 '+(frameIndex+1)+' 帧，采集 '+count+' 只');
+    byId('frame-num').value=(frameIndex+1)+' / 24';byId('trace-value').textContent='采集 '+count+' 只';
+    byId('trace-hint').textContent='帧时 '+ms.toFixed(1)+' ms。'+(count?'这一帧两组持权怪都到期。':'这一帧普通怪没有到期，物理模拟仍可继续。');
+    byId('minus').disabled=frameIndex===0;byId('plus').disabled=frameIndex===23;
+  }
+  function updateUplink(){
+    if(!byId('uplink-options').children.length)options('uplink-options',['不限速','上行限速'],Number(limited),i=>{limited=Boolean(i);updateUplink();});
+    selectChoice('uplink-options',Number(limited));const ms=limited?5222:168;
+    byId('uptime').textContent=ms.toLocaleString('en-US')+' ms';
+    byId('duration').classList.toggle('limit',limited);byId('duration').firstElementChild.style.width=(ms/6000*100)+'%';
+    byId('up-hint').textContent=limited?'客机上行限为 8 KiB/s，持续 6 秒。':'相同附加 RTT，客机上行未施加带宽限制。';
+  }
+  function updatePause(){
+    if(!byId('pause-options').children.length)options('pause-options',['当前限频实现','候选：按余量服务'],Number(proposal),i=>{proposal=Boolean(i);updatePause();});
+    selectChoice('pause-options',Number(proposal));
+    byId('pause-title').textContent=proposal?'只保留每只怪的最新状态':'同一批怪一起到期';
+    byId('pause-text').textContent=proposal?'本轮有多少 CPU 时间，就采多少最新位置；连接有多少可用字节，就发多少。余量为零时允许暂缓普通运动。关键结算保留服务机会。覆盖普通怪位置时保留它首次等待的时刻，下轮用当前余量优先服务等得较久的对象。':'一次检查只采一份当前位置。上次同时采集的 512 只怪可能全部满足间隔条件，一帧便要处理一整批；之前已进入 TCP 的字节也仍需排空。';
+  }
+  const announce=document.createElement('span');announce.id='announce';announce.setAttribute('aria-live','polite');announce.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)';document.body.append(announce);
+  selectRoute(0);showMode(0);
+})();
+</script>
+</body></html>
