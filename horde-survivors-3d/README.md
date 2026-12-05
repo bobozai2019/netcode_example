@@ -13,7 +13,7 @@ python -B launch.py --pair
 
 启动脚本默认使用本项目 `addons/netcode` 随附的 Windows x64 原生插件，并导入项目内的资源。士兵模型和 CC0 许可位于 `assets/quaternius`。首次使用编辑器时，可先运行启动脚本并传入 `--prepare-only` 登记插件和导入资源，再打开 `project.godot` 并按 F5。脚本可用 `--godot-exe` 或环境变量 `NETCODE_GODOT_EXE` 指定 Godot，用 `--sdk` 安装指定的 Windows SDK。
 
-随附插件构建标识为 `b8ddb4c42aa28592/64ddb8f2e3eed214`，包含原生 Godot 扩展和 TCP 模块。[对应的 Netcode 源码](https://github.com/bobozai2019/photon_fusion_copy/commit/57b743dd65aeef775d361fd3af66cb606ac091c0)
+当前随附的 Windows x64 SDK 构建为 `090b3f587fe5a5df/cbf5e42faf86fa66`。核对房主和客机版本时，读取各自项目的 [SDK 构建标识](addons/netcode/build-id.txt)。
 
 左边窗口选 B 档、点击 **Host room**。右边使用 **Join room**，同机地址为 `127.0.0.1:43391`。局域网两台机器分别启动一个窗口，客机填写房主的 LAN 地址和房间端口。双方入房并取得角色战斗写权后自动开局。
 
@@ -43,6 +43,26 @@ A 档移动在提交给 SDK 前保留最新输入，最多同时等待 4 条输�
 | 士兵、脚圈、护甲材质和简化外观 | [士兵基场景](actors/soldier.tscn)、[Tide](actors/soldier_tide.tscn) 和 [Ember](actors/soldier_ember.tscn) |
 | 怪物外观、批次数量、血量、速度、半径和掉落 | [怪物模型](actors/enemy_models.tscn)、[模型批次](actors/batches.tscn) 和 [怪物类型](actors/enemy_types.tscn)。在批次节点的 MultiMesh 资源上调整实例容量 |
 | 相机、灯光、菜单、战斗界面和特效模板 | [呈现场景](arena/presentation.tscn)、[界面场景](ui/interface.tscn) 和 [特效场景](effects/mesh_effect.tscn) |
+
+### 调整玩家和怪物的网络同步
+
+在 Godot 中打开下表的场景，选中根节点下的 **Sync**。右侧 Inspector 配置整个网络对象；底部 **Netcode 同步属性** 面板配置各字段。
+
+| 要调整的状态 | 场景和资源 |
+| --- | --- |
+| 玩家移动、朝向和速度 | [motion.tscn](actors/motion.tscn) 内置的 `Fields` 资源 |
+| 玩家血量和无敌截止步 | [vitals.tscn](actors/vitals.tscn) 内置的 `Fields` 资源 |
+| 怪物位置、血量和攻击状态 | [enemy.tscn](actors/enemy.tscn) 引用的 [enemy_replication.tres](actors/enemy_replication.tres)，由怪物实例共用 |
+
+**Sample Interval** 控制持权端隔几个物理帧读取属性。优先使用属性行的正数覆盖值；属性行填 `0` 时使用节点值，节点也填 `0` 时使用资源默认值。当前三个场景都继承资源默认的 `1` 帧。怪物的 `entity_id` 行显式设为 `1`，其余 12 个字段继承。要让怪物血量每 6 个物理帧采集一次，只需在怪物资源里将 `hp` 行的采集间隔设为 `6`。
+
+**Update Interval** 以房间发送步为单位控制整个对象的普通状态发送，当前三个场景均为默认值 `1`。压力房间的基础发送步为 30 ms。怪物模板设为 `4` 时，配置了该值的一端约每 120 ms 有一次发送机会，并使用最近的采样。持权客机用自己的节点配置向房主提交，房主用自己的节点配置逐客机发送差量。采集仍按各字段的物理帧间隔执行。
+
+当前三个模板均使用全局兴趣（**Interest → Global**）和 **Root Replication → None**。移动通过脚本字段 `position_xz` 等同步。**Object Interpolation Time** 默认 `0.15 s`，供启用 SDK 插值的字段共用。怪物画面默认由游戏按快照间隔插值；用下方的 `--netcode-smoothing` 回放可观察 SDK 插值时间对位置和朝向的影响。
+
+1024 怪压测沿用 Global。屏幕裁剪只影响绘制，远处怪物仍可进入房主的发送候选。SDK 的空间 AOI 配置需要对象选择 **Area**，并由客机的 `NetcodeInterestArea` 订阅格子。此时区域的 `send_divisor` 参与决定房主对该客机的下行频率。怪物使用普通 `Node` 保存 `position_xz`，在 Area 对照场应将它设为 `spatial_position_property`。C 档的测试还应核对客机持权怪物出区、重入和交权时的状态。[压力场景统计口径与验证入口](../task/horde-survivors-3d/1024怪压力场景卡顿交接.md#复现和验收)
+
+核对编辑器配置时，在本目录运行 `python -B launch.py --prepare-only`，打开上述场景并检查 Sync 与属性行。核对双端表现时，运行 `python -B launch.py --pair`，选 C 档并按 **F3** 查看远端怪物更新间隔。该指标还受状态变化和网络投递影响。
 
 ## 复现
 

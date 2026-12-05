@@ -19,6 +19,7 @@ from godot_build import import_project, resolve_godot
 SDK_FILES = (
     "build-id.txt", "netcode.gdextension", "LICENSE.godot-cpp.txt",
     "bin/netcode_godot.dll", "bin/netcode_transport_tcp.dll",
+    "editor/field_panel.tscn", "editor/field_picker.tscn",
 )
 
 def game_godot(requested=None):

@@ -1,5 +1,8 @@
-[gd_resource type="NetcodeReplicationConfig" format=3]
+[gd_resource type="NetcodeReplicationConfig" format=3 uid="uid://kpqcri2mwpy5"]
 
 [resource]
 properties = Array[NodePath]([NodePath(":entity_id"), NodePath(":controller"), NodePath(":generation"), NodePath(":position_xz"), NodePath(":facing"), NodePath(":source_step"), NodePath(":hp"), NodePath(":version"), NodePath(":species"), NodePath(":target"), NodePath(":windup_until"), NodePath(":charge_direction"), NodePath(":cooldown_until")])
 apply_proxy_changes_only = true
+property_sync_intervals = {
+NodePath(".:entity_id"): 1
+}

@@ -12,12 +12,16 @@ var cursor:=0
 var valid:=true
 var limit:=0
 
+static func encode_integer(value: int) -> PackedByteArray:
+    var bytes := PackedByteArray()
+    bytes.resize(8)
+    bytes.encode_s64(0, value)
+    return bytes
+
 func encode(value:Variant,kind:String,capacity:int) -> Variant:
     if kind=="integer64":
         if typeof(value)!=TYPE_INT: return null
-        data.resize(8)
-        data.encode_s64(0,value)
-        return data
+        return encode_integer(value)
     if typeof(value)!=(TYPE_ARRAY if kind=="array_value" else TYPE_DICTIONARY): return null
     limit=capacity
     _put(value,0)

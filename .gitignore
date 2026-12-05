@@ -7,6 +7,7 @@ __pycache__/
 !/yard/godot/addons/netcode/bin/netcode_godot.dll
 !/yard/godot/addons/yard/bin/netcode_yard_example.dll
 !/shiftline/addons/netcode/bin/netcode_godot.dll
+!/shiftline/addons/netcode/bin/netcode_transport_tcp.dll
 !/sync-lab/addons/netcode/bin/netcode_godot.dll
 !/sync-lab/addons/netcode/bin/netcode_transport_tcp.dll
 *.pdb
@@ -32,3 +33,12 @@ steam_appid.txt
 /position-replicator/*.o
 /position-replicator/*.os
 /position-replicator/*.obj
+
+# Generated Unity project files
+/horde-survivors-3d-unity/Library/
+/horde-survivors-3d-unity/Temp/
+/horde-survivors-3d-unity/Logs/
+/horde-survivors-3d-unity/UserSettings/
+/horde-survivors-3d-unity/*.csproj
+/horde-survivors-3d-unity/*.sln
+/horde-survivors-3d-unity/*.slnx
